@@ -6,7 +6,6 @@ import { Analytics } from "@vercel/analytics/next"
 const fraunces = Fraunces({
   variable: "--font-display",
   subsets: ["latin"],
-  axes: ["opsz", "SOFT", "WONK"],
 });
 
 const instrumentSans = Instrument_Sans({
