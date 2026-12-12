@@ -1,11 +1,7 @@
-"use client";
-
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import ArenaBackground from "@/app/components/ArenaBackground";
 
 export default function ReplaysPage() {
-  const router = useRouter();
-
   return (
     <div className="relative h-screen overflow-y-auto bg-[var(--ink)] text-[var(--ivory)]">
       <ArenaBackground />
@@ -23,13 +19,9 @@ export default function ReplaysPage() {
             <p className="eyebrow">The Archive</p>
             <h1 className="panel-title mt-1 text-4xl text-[var(--ivory)]">Replays</h1>
           </div>
-          <button
-            onClick={() => router.push("/")}
-            className="btn btn-ghost"
-            aria-label="Back to the arena"
-          >
+          <Link href="/" className="btn btn-ghost" aria-label="Back to the arena">
             Back to Arena
-          </button>
+          </Link>
         </div>
 
         <div
@@ -46,13 +38,9 @@ export default function ReplaysPage() {
             Soon you&apos;ll be able to browse finished battles and watch them play back on
             the 3D board. For now, start a match in the arena.
           </p>
-          <button
-            onClick={() => router.push("/")}
-            className="btn btn-primary mt-8"
-            aria-label="Return to the arena"
-          >
+          <Link href="/" className="btn btn-primary mt-8" aria-label="Return to the arena">
             Back to Arena
-          </button>
+          </Link>
         </div>
       </div>
     </div>
