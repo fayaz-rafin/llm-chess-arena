@@ -54,16 +54,14 @@ export default function ArenaBackground() {
     pointLight.position.set(0, 8, 0);
     scene.add(pointLight);
 
+    const geometry = new THREE.BoxGeometry(SQUARE_SIZE, 0.2, SQUARE_SIZE);
+    const lightMaterial = new THREE.MeshStandardMaterial({ color: 0xe8dfcd, roughness: 0.7, metalness: 0.05 });
+    const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x4a3527, roughness: 0.7, metalness: 0.05 });
+
     for (let row = 0; row < BOARD_SIZE; row += 1) {
       for (let col = 0; col < BOARD_SIZE; col += 1) {
         const isLight = (row + col) % 2 === 0;
-        const geometry = new THREE.BoxGeometry(SQUARE_SIZE, 0.2, SQUARE_SIZE);
-        const material = new THREE.MeshStandardMaterial({
-          color: isLight ? 0xe8dfcd : 0x4a3527,
-          roughness: 0.7,
-          metalness: 0.05,
-        });
-        const square = new THREE.Mesh(geometry, material);
+        const square = new THREE.Mesh(geometry, isLight ? lightMaterial : darkMaterial);
         square.position.set(
           col * SQUARE_SIZE - BOARD_OFFSET,
           -0.1,
@@ -100,6 +98,9 @@ export default function ArenaBackground() {
         cancelAnimationFrame(requestRef.current);
       }
       window.removeEventListener("resize", handleResize);
+      geometry.dispose();
+      lightMaterial.dispose();
+      darkMaterial.dispose();
       if (rendererRef.current) {
         rendererRef.current.dispose();
         if (rendererRef.current.domElement.parentNode) {
