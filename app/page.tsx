@@ -9,6 +9,7 @@ import {
   useState,
   type ChangeEvent,
 } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -16,7 +17,6 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 
 let persistedCameraAngle = 0;
 
-// --- Scene Animation ---
 type SceneTween = {
   object: THREE.Object3D;
   delay: number;
@@ -46,7 +46,6 @@ const setPieceOpacity = (object: THREE.Object3D, opacity: number) => {
   });
 };
 
-// --- Geometry Generators ---
 const GEOMETRY_CACHE: Record<string, THREE.BufferGeometry> = {};
 
 // Subdivide the lathe profile with Catmull-Rom so long curves render silky
@@ -108,7 +107,6 @@ const getLatheGeometry = (points: [number, number][]) => {
   return geometry;
 };
 
-// Standard base profile for all pieces
 const BASE_PROFILE: [number, number][] = [
   [0.35, 0],
   [0.35, 0.05],
@@ -117,7 +115,6 @@ const BASE_PROFILE: [number, number][] = [
   [0.28, 0.15],
 ];
 
-// Helper to merge base with piece profile
 const withBase = (profile: [number, number][], startY: number) => {
   const adjustedProfile = profile.map(([r, y]) => [r, y + startY] as [number, number]);
   return [...BASE_PROFILE, ...adjustedProfile];
@@ -923,6 +920,13 @@ const SQUARE_SIZE = 1;
 const BOARD_OFFSET = (BOARD_SIZE - 1) / 2;
 const MOVE_DELAY_MS = 1500;
 
+const parseMoveDelayMs = (rawValue: string) => {
+  const raw = rawValue.trim();
+  const parsed = Number(raw);
+  if (!raw || Number.isNaN(parsed)) return MOVE_DELAY_MS;
+  return Math.max(250, Math.floor(parsed));
+};
+
 const MAX_GAME_PLIES = 2000;
 const REPLAY_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1307,19 +1311,12 @@ export default function Home() {
     replayMovesRef.current = replayMoves;
   }, [replayMoves]);
 
-  
-
   useEffect(() => {
-    if (typeof document === "undefined") return;
     document.body.style.overflow = isDrawerOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
   }, [isDrawerOpen]);
-
-  useEffect(() => {
-    setMoveDelayInput(String(moveDelay));
-  }, [moveDelay]);
 
   useEffect(() => {
     if (!isDrawerOpen) return;
@@ -1593,12 +1590,7 @@ export default function Home() {
 
       mesh = group;
     } else {
-      let geometry: THREE.BufferGeometry;
-      switch (type) {
-        case "pawn": geometry = getPawnGeometry(); break;
-        default: geometry = getPawnGeometry(); break;
-      }
-      const m = new THREE.Mesh(geometry, material);
+      const m = new THREE.Mesh(getPawnGeometry(), material);
       m.castShadow = true;
       m.receiveShadow = true;
       mesh = m;
@@ -1625,7 +1617,7 @@ export default function Home() {
           const piece = createPieceMesh(square.type, square.color);
           piece.position.set(
             col * SQUARE_SIZE - BOARD_OFFSET,
-            0, // Sit directly on board
+            0,
             row * SQUARE_SIZE - BOARD_OFFSET
           );
           piece.userData = { row, col, type: square.type, color: square.color };
@@ -1826,7 +1818,19 @@ export default function Home() {
     [finishTweensFor]
   );
 
-  const playNextReplayMove = useCallback(() => {
+  const recordMoveSummary = useCallback((summary: MoveSummary | null) => {
+    if (!summary) return;
+    setMoveHistory((prev) => [...prev, summary]);
+    if (!summary.captured) return;
+    const capturedPiece = summary.captured;
+    if (summary.color === "white") {
+      setCapturedByWhite((prev) => [...prev, capturedPiece]);
+      return;
+    }
+    setCapturedByBlack((prev) => [...prev, capturedPiece]);
+  }, []);
+
+  function playNextReplayMove() {
     const game = gameRef.current;
     if (!game || !isReplayModeRef.current || !isReplayPlayingRef.current) {
       return;
@@ -1847,18 +1851,7 @@ export default function Home() {
     const [fromRow, fromCol] = move.from;
     const [toRow, toCol] = move.to;
     movePieceInScene(fromRow, fromCol, toRow, toCol);
-    const summary = game.makeMove(fromRow, fromCol, toRow, toCol);
-    if (summary) {
-      setMoveHistory((prev) => [...prev, summary]);
-      if (summary.captured) {
-        const capturedPiece = summary.captured;
-        if (summary.color === "white") {
-          setCapturedByWhite((prev) => [...prev, capturedPiece]);
-        } else {
-          setCapturedByBlack((prev) => [...prev, capturedPiece]);
-        }
-      }
-    }
+    recordMoveSummary(game.makeMove(fromRow, fromCol, toRow, toCol));
 
     updateFromGame(game);
 
@@ -1870,7 +1863,7 @@ export default function Home() {
     }
 
     replayTimerRef.current = setTimeout(playNextReplayMove, moveDelay);
-  }, [moveDelay, movePieceInScene, updateFromGame]);
+  }
 
   const fetchLlmMove = useCallback(
     async (
@@ -2013,17 +2006,7 @@ export default function Home() {
       const [toRow, toCol] = move.to;
       movePieceInScene(fromRow, fromCol, toRow, toCol);
       const summary = game.makeMove(fromRow, fromCol, toRow, toCol);
-      if (summary) {
-        setMoveHistory((prev) => [...prev, summary]);
-        if (summary.captured) {
-          const capturedPiece = summary.captured;
-          if (summary.color === "white") {
-            setCapturedByWhite((prev) => [...prev, capturedPiece]);
-          } else {
-            setCapturedByBlack((prev) => [...prev, capturedPiece]);
-          }
-        }
-      }
+      recordMoveSummary(summary);
       if (summary && replayMetaRef.current) {
         appendReplayEvent({
           t: "move",
@@ -2067,6 +2050,7 @@ export default function Home() {
     moveDelay,
     movePieceInScene,
     nowIso,
+    recordMoveSummary,
     saveReplay,
     updateFromGame,
     whiteConfig,
@@ -2303,7 +2287,6 @@ export default function Home() {
       return;
     }
 
-    // Validate models
     const whiteModel = whiteConfig.model.trim();
     const blackModel = blackConfig.model.trim();
 
@@ -2470,6 +2453,16 @@ export default function Home() {
       });
 
       setDynamicPresets(nextPresets);
+      const nextPresetIds = new Set<string>([
+        ...nextPresets.map((preset) => preset.id),
+        ...MODEL_PRESETS.map((preset) => preset.id),
+      ]);
+      setWhitePresetId((current) =>
+        nextPresetIds.has(current) ? current : DEFAULT_PRESET.id
+      );
+      setBlackPresetId((current) =>
+        nextPresetIds.has(current) ? current : DEFAULT_PRESET.id
+      );
     } catch (error) {
       console.warn("Failed to fetch OpenRouter models", error);
     } finally {
@@ -2487,15 +2480,18 @@ export default function Home() {
     if (dynamicPresets.length > 0) return;
     if (isLoadingOpenRouterModels) return;
     modelsFetchAttemptedRef.current = true;
-    void loadOpenRouterModels();
+    queueMicrotask(() => {
+      void loadOpenRouterModels();
+    });
   }, [dynamicPresets.length, isLoadingOpenRouterModels, loadOpenRouterModels]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
     const replayId = new URLSearchParams(window.location.search).get("replay");
     if (!replayId || !REPLAY_ID_RE.test(replayId)) return;
     if (replayId === activeReplayId) return;
-    void loadReplay(replayId);
+    queueMicrotask(() => {
+      void loadReplay(replayId);
+    });
   }, [activeReplayId, loadReplay]);
 
   useEffect(() => {
@@ -2505,16 +2501,6 @@ export default function Home() {
   useEffect(() => {
     isReplayPlayingRef.current = isReplayPlaying;
   }, [isReplayPlaying]);
-
-  useEffect(() => {
-    const fallbackId = DEFAULT_PRESET.id;
-    setWhitePresetId((current) =>
-      allPresets.some((preset) => preset.id === current) ? current : fallbackId
-    );
-    setBlackPresetId((current) =>
-      allPresets.some((preset) => preset.id === current) ? current : fallbackId
-    );
-  }, [allPresets]);
 
   const isLive = isReplayMode ? isReplayPlaying : isPlaying;
 
@@ -2527,7 +2513,7 @@ export default function Home() {
             LLM Chess
           </h1>
         </div>
-        <a
+        <Link
           href="/replays"
           className="btn btn-ghost gap-2 px-3 py-1.5 text-xs"
           aria-label="Replays coming soon"
@@ -2536,7 +2522,7 @@ export default function Home() {
           <span className="rounded-full bg-[rgba(217,164,65,0.18)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--brass-bright)]">
             Soon
           </span>
-        </a>
+        </Link>
       </div>
 
       <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-[var(--hairline)] bg-[rgba(243,237,226,0.04)] px-3.5 py-2.5">
@@ -2686,13 +2672,9 @@ export default function Home() {
                 setMoveDelayInput(event.target.value);
               }}
               onBlur={() => {
-                const raw = moveDelayInput.trim();
-                const parsed = Number(raw);
-                if (!raw || Number.isNaN(parsed)) {
-                  setMoveDelay(MOVE_DELAY_MS);
-                  return;
-                }
-                setMoveDelay(Math.max(250, Math.floor(parsed)));
+                const nextDelay = parseMoveDelayMs(moveDelayInput);
+                setMoveDelay(nextDelay);
+                setMoveDelayInput(String(nextDelay));
               }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
