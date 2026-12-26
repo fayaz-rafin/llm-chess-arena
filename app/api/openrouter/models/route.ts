@@ -42,7 +42,7 @@ const loadAllowedModels = async () => {
   return filtered;
 };
 
-const handleModelsRequest = async (request: NextRequest) => {
+export async function GET(request: NextRequest) {
   const clientId = resolveClientId(request);
   const limitResult = consumeRateLimit({
     key: `models:${clientId}`,
@@ -68,12 +68,4 @@ const handleModelsRequest = async (request: NextRequest) => {
       { status: 500 }
     );
   }
-};
-
-export async function GET(request: NextRequest) {
-  return handleModelsRequest(request);
-}
-
-export async function POST(request: NextRequest) {
-  return handleModelsRequest(request);
 }
