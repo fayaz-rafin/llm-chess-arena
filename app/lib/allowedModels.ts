@@ -1,4 +1,4 @@
-export const DEFAULT_ALLOWED_MODELS = [
+const DEFAULT_ALLOWED_MODELS = [
   "openai/gpt-4o",
   "openai/gpt-5",
   "anthropic/claude-sonnet-4.5",
