@@ -64,35 +64,12 @@ const isValidBoard = (board: unknown): board is BoardState => {
 };
 
 const legalMoveFromResponse = (text: string): Move | null => {
-  if (!text || typeof text !== "string") return null;
-
   try {
     const parsed = JSON.parse(text.trim());
+    const from = parsed.from;
+    const to = parsed.to;
 
-    if (!Array.isArray(parsed.from) || !Array.isArray(parsed.to)) return null;
-
-    const from: [number, number] = [
-      Number(parsed.from[0]),
-      Number(parsed.from[1]),
-    ];
-    const to: [number, number] = [Number(parsed.to[0]), Number(parsed.to[1])];
-
-    if (
-      isNaN(from[0]) ||
-      isNaN(from[1]) ||
-      isNaN(to[0]) ||
-      isNaN(to[1]) ||
-      from[0] < 0 ||
-      from[0] >= 8 ||
-      from[1] < 0 ||
-      from[1] >= 8 ||
-      to[0] < 0 ||
-      to[0] >= 8 ||
-      to[1] < 0 ||
-      to[1] >= 8
-    ) {
-      return null;
-    }
+    if (!isBoardCoord(from) || !isBoardCoord(to)) return null;
 
     return { from, to };
   } catch (error) {
@@ -112,8 +89,7 @@ const boardToAscii = (board: BoardState) =>
       const rendered = row
         .map((square) => {
           if (!square) return ".";
-          const base =
-            PIECE_TO_SYMBOL[square.type] ?? square.type.charAt(0).toLowerCase();
+          const base = PIECE_TO_SYMBOL[square.type];
           return square.color === "white" ? base.toUpperCase() : base;
         })
         .join(" ");
@@ -223,7 +199,7 @@ Recent moves: ${recentHistory.join(" | ")}
 Playing as ${turn}. Return ONLY JSON: {"from":[r,c],"to":[r,c]}`;
 
   try {
-    const MAX_ATTEMPTS = 5;
+    const MAX_ATTEMPTS = 3;
     const legalMoveSet = new Set(
       normalizedMoves.map((move) =>
         JSON.stringify({ from: move.from, to: move.to })
