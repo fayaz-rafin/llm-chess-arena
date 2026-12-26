@@ -9,6 +9,7 @@ type Bucket = {
 };
 
 const MAX_KEYS = 5_000;
+const WINDOW_MS = 60_000;
 
 const getOrCreateStore = () => {
   const globalAny = globalThis as unknown as {
@@ -36,7 +37,7 @@ const evictOldestIfNeeded = (store: Map<string, Bucket>) => {
   }
 };
 
-export const estimateTokensForText = (text: string) => {
+const estimateTokensForText = (text: string) => {
   // ASCII ~4 chars/token; non-ASCII (e.g. CJK) closer to 1 token/char.
   if (typeof text !== "string" || text.length === 0) return 1;
   let ascii = 0;
@@ -56,9 +57,7 @@ export const getOpenRouterRateLimitConfig = () => {
   // - smooth:         RPM=80, TPM=60000
   // - cost-controlled: RPM=60, TPM=25000
   const profileRaw = process.env.OPENROUTER_RATE_LIMIT_PROFILE?.trim().toLowerCase();
-  const profile = profileRaw === "cost-controlled" || profileRaw === "cost_controlled"
-    ? "cost-controlled"
-    : "smooth";
+  const profile = profileRaw === "cost-controlled" ? "cost-controlled" : "smooth";
 
   const defaults =
     profile === "cost-controlled"
@@ -76,11 +75,9 @@ export const getOpenRouterRateLimitConfig = () => {
 export const consumeRateLimit = (params: {
   key: string;
   tokensToConsume: number;
-  windowMs?: number;
   maxRequestsPerWindow: number;
   maxTokensPerWindow: number;
 }): RateLimitResult => {
-  const windowMs = params.windowMs ?? 60_000;
   const now = Date.now();
   const store = getOrCreateStore();
 
@@ -90,7 +87,7 @@ export const consumeRateLimit = (params: {
     : { windowStartMs: now, requests: 0, tokens: 0 };
 
   const elapsed = now - bucket.windowStartMs;
-  if (elapsed >= windowMs) {
+  if (elapsed >= WINDOW_MS) {
     bucket.windowStartMs = now;
     bucket.requests = 0;
     bucket.tokens = 0;
@@ -98,7 +95,7 @@ export const consumeRateLimit = (params: {
 
   const nextRequests = bucket.requests + 1;
   if (nextRequests > params.maxRequestsPerWindow) {
-    const retryAfterMs = Math.max(0, windowMs - (now - bucket.windowStartMs));
+    const retryAfterMs = Math.max(0, WINDOW_MS - (now - bucket.windowStartMs));
     // Do not create a brand-new bucket on deny; only refresh existing ones.
     if (existing) {
       store.delete(params.key);
@@ -111,7 +108,7 @@ export const consumeRateLimit = (params: {
   const tokensToConsume = Math.max(1, Math.floor(params.tokensToConsume));
   const nextTokens = bucket.tokens + tokensToConsume;
   if (nextTokens > params.maxTokensPerWindow) {
-    const retryAfterMs = Math.max(0, windowMs - (now - bucket.windowStartMs));
+    const retryAfterMs = Math.max(0, WINDOW_MS - (now - bucket.windowStartMs));
     if (existing) {
       store.delete(params.key);
       store.set(params.key, existing);
