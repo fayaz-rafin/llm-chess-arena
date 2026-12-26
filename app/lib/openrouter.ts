@@ -1,11 +1,11 @@
 type OpenRouterChatRole = "system" | "user" | "assistant" | "tool";
 
-export type OpenRouterChatMessage = {
+type OpenRouterChatMessage = {
   role: OpenRouterChatRole;
   content: string;
 };
 
-export type OpenRouterChatCompletionParams = {
+type OpenRouterChatCompletionParams = {
   model: string;
   messages: OpenRouterChatMessage[];
   temperature?: number;
@@ -19,6 +19,9 @@ export type OpenRouterModelEntry = {
 };
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 const getOpenRouterApiKey = () => {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
@@ -63,50 +66,53 @@ export const openRouterChatCompletion = async (
   });
 
   const text = await response.text();
-  let data: any = null;
+  let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    // ignore
   }
 
   if (!response.ok) {
+    const payload = isRecord(data) ? data : null;
+    const error = payload && isRecord(payload.error) ? payload.error : null;
     const message =
-      data?.error?.message ||
-      data?.message ||
+      error?.message ||
+      payload?.message ||
       (text ? text.slice(0, 500) : `OpenRouter responded with ${response.status}.`);
-    throw new Error(message);
+    throw new Error(typeof message === "string" ? message : String(message));
   }
 
-  const extractText = (payload: any): string => {
-    const choice = payload?.choices?.[0];
-    const message = choice?.message;
+  const extractText = (payload: unknown): string => {
+    const root = isRecord(payload) ? payload : null;
+    const choice =
+      Array.isArray(root?.choices) && isRecord(root.choices[0]) ? root.choices[0] : null;
+    const message = choice && isRecord(choice.message) ? choice.message : null;
 
-    const contentCandidate = message?.content ?? choice?.text ?? payload?.content;
+    const contentCandidate = message?.content ?? choice?.text ?? root?.content;
     if (typeof contentCandidate === "string" && contentCandidate.trim()) {
       return contentCandidate;
     }
 
-    // Some SDKs/providers represent content as an object.
     if (contentCandidate && typeof contentCandidate === "object" && !Array.isArray(contentCandidate)) {
-      const maybeText = (contentCandidate as any)?.text;
+      const contentObject = contentCandidate as Record<string, unknown>;
+      const maybeText = contentObject.text;
       if (typeof maybeText === "string" && maybeText.trim()) return maybeText;
-      const maybeValue = (contentCandidate as any)?.text?.value;
+      const maybeValue = isRecord(contentObject.text) ? contentObject.text.value : undefined;
       if (typeof maybeValue === "string" && maybeValue.trim()) return maybeValue;
-      const maybeContent = (contentCandidate as any)?.content;
+      const maybeContent = contentObject.content;
       if (typeof maybeContent === "string" && maybeContent.trim()) return maybeContent;
     }
 
-    // OpenAI-style structured content parts
     if (Array.isArray(contentCandidate)) {
       const joined = contentCandidate
-        .map((part: any) => {
-          if (typeof part?.text === "string") return part.text;
-          if (typeof part?.text?.value === "string") return part.text.value;
-          if (typeof part?.text?.text === "string") return part.text.text;
-          if (typeof part?.content === "string") return part.content;
-          if (typeof part?.content?.value === "string") return part.content.value;
-          if (typeof part?.value === "string") return part.value;
+        .map((part: unknown) => {
+          if (!isRecord(part)) return "";
+          if (typeof part.text === "string") return part.text;
+          if (isRecord(part.text) && typeof part.text.value === "string") return part.text.value;
+          if (isRecord(part.text) && typeof part.text.text === "string") return part.text.text;
+          if (typeof part.content === "string") return part.content;
+          if (isRecord(part.content) && typeof part.content.value === "string") return part.content.value;
+          if (typeof part.value === "string") return part.value;
           return "";
         })
         .filter(Boolean)
@@ -118,25 +124,6 @@ export const openRouterChatCompletion = async (
     const refusal = message?.refusal ?? choice?.refusal;
     if (typeof refusal === "string" && refusal.trim()) return refusal;
 
-    // Tool calling / function calling: arguments often contain JSON we want.
-    const toolCalls = message?.tool_calls;
-    if (Array.isArray(toolCalls) && toolCalls.length > 0) {
-      for (const call of toolCalls) {
-        const args = call?.function?.arguments;
-        if (typeof args === "string" && args.trim()) return args;
-        if (args && typeof args === "object") return JSON.stringify(args);
-      }
-    }
-
-    const functionCall = message?.function_call;
-    const fnArgs = functionCall?.arguments;
-    if (typeof fnArgs === "string" && fnArgs.trim()) return fnArgs;
-    if (fnArgs && typeof fnArgs === "object") return JSON.stringify(fnArgs);
-
-    // Some providers tuck it into delta/content
-    const deltaContent = choice?.delta?.content;
-    if (typeof deltaContent === "string" && deltaContent.trim()) return deltaContent;
-
     return "";
   };
 
@@ -145,7 +132,9 @@ export const openRouterChatCompletion = async (
     return { content: extracted };
   }
 
-  const choice = data?.choices?.[0];
+  const root = isRecord(data) ? data : null;
+  const choice =
+    Array.isArray(root?.choices) && isRecord(root.choices[0]) ? root.choices[0] : null;
   const finishReason =
     typeof choice?.finish_reason === "string"
       ? choice.finish_reason
@@ -159,7 +148,7 @@ export const openRouterChatCompletion = async (
 
   throw new Error(
     `OpenRouter returned an empty response. finish_reason=${finishReason}. ` +
-      `Top-level keys: ${Object.keys(data || {}).join(", ")}. ` +
+      `Top-level keys: ${Object.keys(root || {}).join(", ")}. ` +
       `choice.message keys: ${messageKeys}.`
   );
 };
@@ -181,31 +170,34 @@ export const fetchOpenRouterModels = async (): Promise<OpenRouterModelEntry[]> =
   });
 
   const text = await response.text();
-  let data: any = null;
+  let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    // ignore
   }
 
   if (!response.ok) {
+    const payload = isRecord(data) ? data : null;
+    const error = payload && isRecord(payload.error) ? payload.error : null;
     const message =
-      data?.error?.message ||
-      data?.message ||
+      error?.message ||
+      payload?.message ||
       (text ? text.slice(0, 500) : `OpenRouter responded with ${response.status}.`);
-    throw new Error(message);
+    throw new Error(typeof message === "string" ? message : String(message));
   }
 
-  const modelsRaw = Array.isArray(data?.data) ? data.data : [];
+  const payload = isRecord(data) ? data : null;
+  const modelsRaw = Array.isArray(payload?.data) ? payload.data : [];
   const models: OpenRouterModelEntry[] = modelsRaw
-    .map((entry: any) => {
-      const id = typeof entry?.id === "string" ? entry.id : "";
+    .map((entry: unknown): OpenRouterModelEntry | null => {
+      const record = isRecord(entry) ? entry : null;
+      const id = typeof record?.id === "string" ? record.id : "";
       if (!id) return null;
       const name =
-        typeof entry?.name === "string"
-          ? entry.name
-          : typeof entry?.description === "string"
-            ? entry.description
+        typeof record?.name === "string"
+          ? record.name
+          : typeof record?.description === "string"
+            ? record.description
             : undefined;
       const provider = typeof id === "string" && id.includes("/") ? id.split("/")[0] : null;
       return { id, label: name, provider };
@@ -216,4 +208,3 @@ export const fetchOpenRouterModels = async (): Promise<OpenRouterModelEntry[]> =
 
   return models;
 };
-
